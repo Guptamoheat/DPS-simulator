@@ -1,30 +1,47 @@
+// minimal_dps_test_x509_correct.js
+
 const fs = require("fs");
 const crypto = require("crypto");
 require("dotenv").config();
 
 const { ProvisioningDeviceClient } = require("azure-iot-provisioning-device");
-const { Http } = require("azure-iot-provisioning-device-http");
+const { Mqtt } = require("azure-iot-provisioning-device-mqtt");
 const { X509Security } = require("azure-iot-security-x509");
 
-function extractCN(subject) {
-  const cnLine = subject
-    .split(/\n|,\s*/)
-    .find((line) => line.trim().startsWith("CN="));
+const DPS_ENDPOINT = process.env.DPS_ENDPOINT;
+const DPS_ID_SCOPE = process.env.DPS_ID_SCOPE;
+const REGISTRATION_ID = process.env.DEVICE_ID;
 
-  return cnLine ? cnLine.trim().replace("CN=", "") : null;
-}
+const CERT_PATH = process.env.CERT_PATH;
+const KEY_PATH = process.env.KEY_PATH;
 
-const dpsEndpoint = process.env.DPS_ENDPOINT.trim();
-const dpsIdScope = process.env.DPS_ID_SCOPE.trim();
-const registrationId = process.env.DEVICE_ID.trim();
-const certPath = process.env.CERT_PATH.trim();
-const keyPath = process.env.KEY_PATH.trim();
-
-const cert = fs.readFileSync(certPath, "utf8");
-const key = fs.readFileSync(keyPath, "utf8");
+const cert = fs.readFileSync(CERT_PATH, "utf8");
+const key = fs.readFileSync(KEY_PATH, "utf8");
 
 const x509 = new crypto.X509Certificate(cert);
-const certCN = extractCN(x509.subject);
+
+console.log("\n================ DPS TEST ================");
+console.log("DPS Endpoint    :", DPS_ENDPOINT);
+console.log("DPS ID Scope    :", DPS_ID_SCOPE);
+console.log("Registration ID :", REGISTRATION_ID);
+console.log("Cert Path       :", CERT_PATH);
+console.log("Key Path        :", KEY_PATH);
+
+console.log("\n================ CERT ================");
+console.log("Subject:", x509.subject);
+console.log("Issuer :", x509.issuer);
+console.log("Is CA  :", x509.ca ? "YES" : "NO");
+console.log("SHA1   :", x509.fingerprint);
+console.log("SHA256 :", x509.fingerprint256);
+
+const certCN = x509.subject
+  .split(/\n|,\s*/)
+  .find((x) => x.trim().startsWith("CN="))
+  ?.trim()
+  .replace("CN=", "");
+
+console.log("CN     :", certCN);
+console.log("CN == Registration ID:", certCN === REGISTRATION_ID ? "YES" : "NO");
 
 const certPublicKey = x509.publicKey.export({
   type: "spki",
@@ -38,38 +55,21 @@ const keyPublicKey = crypto
     format: "pem",
   });
 
-console.log("\n================ DPS CONFIG ================");
-console.log("DPS Endpoint    :", JSON.stringify(dpsEndpoint));
-console.log("DPS ID Scope    :", JSON.stringify(dpsIdScope));
-console.log("Registration ID :", JSON.stringify(registrationId));
-console.log("Cert Path       :", certPath);
-console.log("Key Path        :", keyPath);
-
-console.log("\n================ CERT ================");
-console.log("Subject:", x509.subject);
-console.log("Issuer :", x509.issuer);
-console.log("CN     :", certCN);
-console.log("Is CA  :", x509.ca ? "YES" : "NO");
-console.log("SHA1   :", x509.fingerprint);
-console.log("SHA256 :", x509.fingerprint256);
-console.log("CN == Registration ID:", certCN === registrationId ? "YES" : "NO");
 console.log("Cert/key match:", certPublicKey === keyPublicKey ? "YES" : "NO");
 
-const securityClient = new X509Security(registrationId, {
+const securityClient = new X509Security(REGISTRATION_ID, {
   cert,
   key,
 });
 
-const transport = new Http();
+const transport = new Mqtt();
 
 const provisioningClient = ProvisioningDeviceClient.create(
-  dpsEndpoint,
-  dpsIdScope,
+  DPS_ENDPOINT,
+  DPS_ID_SCOPE,
   transport,
   securityClient
 );
-
-console.log("\nStarting DPS HTTP registration...");
 
 provisioningClient.register((err, result) => {
   if (err) {
@@ -81,6 +81,6 @@ provisioningClient.register((err, result) => {
     process.exit(1);
   }
 
-  console.log("\n✅ DPS registration successful");
+  console.log("\n✅ DPS registration successful:");
   console.log(JSON.stringify(result, null, 2));
 });
